@@ -21,11 +21,8 @@ PRODUCT_PACKAGES += \
 PRODUCT_PACKAGES += \
     bootctrl.mt6895
 
-PRODUCT_STATIC_BOOT_CONTROL_HAL := \
-    bootctrl.mt6895 \
-    libgptutils \
-    libz \
-    libcutils
+# PRODUCT_STATIC_BOOT_CONTROL_HAL is obsolete in twrp-12.1 AOSP manifest.
+# Boot control HAL is now built as shared libraries via PRODUCT_PACKAGES above.
 
 PRODUCT_PACKAGES += \
     otapreopt_script \

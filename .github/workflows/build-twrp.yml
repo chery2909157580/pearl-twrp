@@ -17,28 +17,19 @@ jobs:
       - name: Install repo
         run: |
           python3 --version
-          sudo apt-get update -qq && sudo apt-get install -y -qq repo || true
-          if ! command -v repo; then
-            curl -sSf https://storage.googleapis.com/git-repo-downloads/repo -o /usr/local/bin/repo && chmod +x /usr/local/bin/repo
-          fi
-          repo --version || echo "REPO_FAILED"
+          curl -sSf https://storage.googleapis.com/git-repo-downloads/repo -o /usr/local/bin/repo
+          chmod +x /usr/local/bin/repo
+          repo --version
 
       - name: Init & sync TWRP source
         id: sync
         continue-on-error: true
         run: |
           mkdir -p twrp && cd twrp
-          {
-            repo init --depth=1 --no-superproject \
-              -u https://github.com/minimal-manifest-twrp/platform_manifest_twrp_aosp.git \
-              -b ${{ github.event.inputs.manifest_branch }}
-          } 2>&1 | tee -a ../sync-log.txt | tail -25
-          {
-            repo sync -c -j2 --force-sync --no-superproject
-          } 2>&1 | tee -a ../sync-log.txt | tail -25 || {
-            echo "=== SYNC RETRY ===" | tee -a ../sync-log.txt
-            repo sync -c -j2 --force-sync --no-superproject
-          } 2>&1 | tee -a ../sync-log.txt | tail -25
+          repo init --depth=1 --no-superproject \
+            -u https://github.com/minimal-manifest-twrp/platform_manifest_twrp_aosp.git \
+            -b ${{ github.event.inputs.manifest_branch }} 2>&1 | tee -a ../sync-log.txt | tail -25
+          repo sync -c -j2 --force-sync --no-superproject 2>&1 | tee -a ../sync-log.txt | tail -25
           echo "SYNC_DONE"
 
       - name: Copy device tree

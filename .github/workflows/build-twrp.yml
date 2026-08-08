@@ -30,7 +30,7 @@ on:
       build_target:
         description: 'Build target: recovery / boot / vendorboot'
         required: false
-        default: 'vendorboot'
+        default: 'recovery'
 
 jobs:
   build:
@@ -116,11 +116,16 @@ jobs:
           source build/envsetup.sh
           export ALLOW_MISSING_DEPENDENCIES=true
           lunch ${{ github.event.inputs.makefile_name }}-eng
-          # First make: bootstrap the Soong build system (regenerates build.ninja)
-          # On a fresh checkout, the first make only builds the build system.
-          make ${{ github.event.inputs.build_target }}image -j$(nproc --all) 2>&1 | tail -5
-          # Second make: actually compile the recovery/vendor_boot image
+          # NOTE: use recoveryimage (not vendorbootimage). This device tree has no
+          # BOARD_VENDOR_BOOTIMAGE_PARTITION_SIZE, so 'make vendorbootimage' is an
+          # empty phony target -> ninja reports 'no work to do' and no image is built.
+          # recoveryimage always has real deps and produces recovery.img (+ boot.img
+          # because BOARD_USES_RECOVERY_AS_BOOT := true).
           make ${{ github.event.inputs.build_target }}image -j$(nproc --all) 2>&1 | tee build.log | tail -100
+          # Diagnostics: show what was actually produced
+          echo "=== OUT DIR CONTENTS ==="
+          ls -la out/target/product/${{ github.event.inputs.device_name }}/ 2>/dev/null | grep -E '\.(img|zip)' || true
+          find out/target/product/${{ github.event.inputs.device_name }} -maxdepth 2 \( -name '*.img' -o -name '*.zip' \) 2>/dev/null | sort || true
         working-directory: ${{ steps.pwd.outputs.workspace-folder }}
 
       - name: Upload logs
@@ -141,5 +146,6 @@ jobs:
             workspace/out/target/product/${{ github.event.inputs.device_name }}/recovery.img
             workspace/out/target/product/${{ github.event.inputs.device_name }}/boot.img
             workspace/out/target/product/${{ github.event.inputs.device_name }}/vendor_boot.img
+            workspace/out/target/product/${{ github.event.inputs.device_name }}/ramdisk*.img
             workspace/out/target/product/${{ github.event.inputs.device_name }}/*.zip
           if-no-files-found: warn

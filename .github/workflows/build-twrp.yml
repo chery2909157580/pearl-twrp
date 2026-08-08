@@ -116,9 +116,10 @@ jobs:
           source build/envsetup.sh
           export ALLOW_MISSING_DEPENDENCIES=true
           lunch ${{ github.event.inputs.makefile_name }}-eng
-          # First make regenerates the Soong build system on a fresh runner;
-          # DO NOT run 'make clean' here (it wipes the build system so the
-          # first make only bootstraps and never compiles the image).
+          # First make: bootstrap the Soong build system (regenerates build.ninja)
+          # On a fresh checkout, the first make only builds the build system.
+          make ${{ github.event.inputs.build_target }}image -j$(nproc --all) 2>&1 | tail -5
+          # Second make: actually compile the recovery/vendor_boot image
           make ${{ github.event.inputs.build_target }}image -j$(nproc --all) 2>&1 | tee build.log | tail -100
         working-directory: ${{ steps.pwd.outputs.workspace-folder }}
 

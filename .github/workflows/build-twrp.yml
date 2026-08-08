@@ -28,8 +28,16 @@ jobs:
           repo init --depth=1 \
             -u https://github.com/minimal-manifest-twrp/platform_manifest_twrp_aosp.git \
             -b ${{ github.event.inputs.manifest_branch }} 2>&1 | tee -a ../sync-log.txt | tail -25
-          repo sync -c -j2 --force-sync 2>&1 | tee -a ../sync-log.txt | tail -25
-          echo "SYNC_DONE"
+          df -h | tee -a ../sync-log.txt
+          for i in 1 2 3 4; do
+            echo "=== sync attempt $i ===" | tee -a ../sync-log.txt
+            if repo sync --no-use-superproject -c -j2 --force-sync 2>&1 | tee -a ../sync-log.txt | tail -25; then
+              echo "SYNC_OK" | tee -a ../sync-log.txt
+              break
+            fi
+            echo "=== sync attempt $i FAILED, retrying ===" | tee -a ../sync-log.txt
+          done
+          test -d .repo || { echo "NO .repo DIR"; exit 1; }
 
       - name: Copy device tree
         if: ${{ steps.sync.outcome == 'success' }}

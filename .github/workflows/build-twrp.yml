@@ -23,13 +23,12 @@ jobs:
 
       - name: Init & sync TWRP source
         id: sync
-        continue-on-error: true
         run: |
           mkdir -p twrp && cd twrp
-          repo init --depth=1 --no-superproject \
+          repo init --depth=1 \
             -u https://github.com/minimal-manifest-twrp/platform_manifest_twrp_aosp.git \
             -b ${{ github.event.inputs.manifest_branch }} 2>&1 | tee -a ../sync-log.txt | tail -25
-          repo sync -c -j2 --force-sync --no-superproject 2>&1 | tee -a ../sync-log.txt | tail -25
+          repo sync -c -j2 --force-sync 2>&1 | tee -a ../sync-log.txt | tail -25
           echo "SYNC_DONE"
 
       - name: Copy device tree
@@ -40,8 +39,6 @@ jobs:
 
       - name: Build recovery image
         id: build
-        if: ${{ steps.sync.outcome == 'success' }}
-        continue-on-error: true
         run: |
           cd twrp
           export ALLOW_MISSING_DEPENDENCIES=true

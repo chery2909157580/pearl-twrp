@@ -1,0 +1,5 @@
+Usage: repo init [options] [-u] url
+
+repo: error: no such option: --no-superproject
+error: command 'sync' requires repo to be installed first.
+        Use "repo init" to install it here.

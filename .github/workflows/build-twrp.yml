@@ -24,27 +24,53 @@ jobs:
           repo --version || echo "REPO_FAILED"
 
       - name: Init & sync TWRP source
+        id: sync
+        continue-on-error: true
         run: |
-          set -x
           mkdir -p twrp && cd twrp
-          repo init --depth=1 -u https://github.com/minimal-manifest-twrp/platform_manifest_twrp_aosp.git -b ${{ github.event.inputs.manifest_branch }} 2>&1 | tail -20
-          repo sync -c -j4 --force-sync 2>&1 | tail -40
-          echo "SYNC_OK"
+          {
+            repo init --depth=1 --no-superproject \
+              -u https://github.com/minimal-manifest-twrp/platform_manifest_twrp_aosp.git \
+              -b ${{ github.event.inputs.manifest_branch }}
+          } 2>&1 | tee -a ../sync-log.txt | tail -25
+          {
+            repo sync -c -j2 --force-sync --no-superproject
+          } 2>&1 | tee -a ../sync-log.txt | tail -25 || {
+            echo "=== SYNC RETRY ===" | tee -a ../sync-log.txt
+            repo sync -c -j2 --force-sync --no-superproject
+          } 2>&1 | tee -a ../sync-log.txt | tail -25
+          echo "SYNC_DONE"
 
       - name: Copy device tree
+        if: ${{ steps.sync.outcome == 'success' }}
         run: |
           mkdir -p twrp/device/xiaomi
           cp -r device/xiaomi/pearl twrp/device/xiaomi/pearl
 
       - name: Build recovery image
+        id: build
+        if: ${{ steps.sync.outcome == 'success' }}
+        continue-on-error: true
         run: |
           cd twrp
           export ALLOW_MISSING_DEPENDENCIES=true
           . build/envsetup.sh
           lunch omni_pearl-eng
-          mka recoveryimage -j2 2>&1 | tail -120
+          mka recoveryimage -j2 2>&1 | tee -a ../build-log.txt | tail -80
+          echo "BUILD_DONE"
+
+      - name: Upload logs
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-logs
+          path: |
+            sync-log.txt
+            build-log.txt
+          if-no-files-found: warn
 
       - name: Upload images
+        if: ${{ steps.build.outcome == 'success' }}
         uses: actions/upload-artifact@v4
         with:
           name: twrp-images

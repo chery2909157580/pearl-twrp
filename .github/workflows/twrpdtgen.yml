@@ -17,19 +17,13 @@ jobs:
         run: |
           python3 -m twrpdtgen -o out images/vendor_boot.img
 
-      - name: Publish device tree to repo
+      - name: Show generated tree
         run: |
-          if [ -d out/xiaomi/pearl ]; then
-            mkdir -p device/xiaomi
-            rm -rf device/xiaomi/pearl
-            cp -r out/xiaomi/pearl device/xiaomi/pearl
-            git config user.name "twrpdtgen-bot"
-            git config user.email "twrpdtgen-bot@users.noreply.github.com"
-            git add device/ out/
-            git commit -m "Add twrpdtgen device tree for pearl (Redmi Note 13 Pro 5G)" || echo "nothing to commit"
-            git push
-          else
-            echo "device tree not found!"
-            find out -maxdepth 3 -type d 2>/dev/null || true
-            exit 1
-          fi
+          find out -type f 2>/dev/null | head -60
+
+      - name: Upload device tree
+        uses: actions/upload-artifact@v4
+        with:
+          name: device-tree
+          path: out/xiaomi/pearl
+          if-no-files-found: error

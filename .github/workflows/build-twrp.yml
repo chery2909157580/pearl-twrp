@@ -14,7 +14,7 @@ on:
       device_tree_branch:
         description: 'Device tree branch'
         required: false
-        default: 'a15-OS3'
+        default: 'a16-OS3'
       device_path:
         description: 'Device path'
         required: false
@@ -30,7 +30,7 @@ on:
       build_target:
         description: 'Build target: recovery / boot / vendorboot'
         required: false
-        default: 'recovery'
+        default: 'vendorboot'
 
 jobs:
   build:
@@ -85,13 +85,16 @@ jobs:
           git clone ${{ github.event.inputs.device_tree_url }} -b ${{ github.event.inputs.device_tree_branch }} ./${{ github.event.inputs.device_path }}
         working-directory: ${{ steps.pwd.outputs.workspace-folder }}
 
-      # Overwrite cloned device tree with our fixed version (vendorsetup.sh, twrp_pearl.mk, etc.)
-      - name: Apply local device tree fixes
+      # The community tree is OrangeFox-based; its vendorsetup.sh uses BASH_ARGV
+      # which triggers 'bad array subscript' under bash -e. Replace it with a
+      # simple TWRP-compatible version that only exports ALLOW_MISSING_DEPENDENCIES.
+      - name: Fix OrangeFox vendorsetup.sh for TWRP
         run: |
-          # Copy our fixed device tree files over the cloned ones
-          if [ -d "${{ github.workspace }}/device/xiaomi/pearl" ]; then
-            cp -rf ${{ github.workspace }}/device/xiaomi/pearl/* ./${{ github.event.inputs.device_path }}/
-            echo "=== Applied local device tree fixes ==="
+          VENDORSETUP="${{ github.event.inputs.device_path }}/vendorsetup.sh"
+          if [ -f "$VENDORSETUP" ]; then
+            echo "# TWRP-compatible vendorsetup (replaced OrangeFox original)" > "$VENDORSETUP"
+            echo "export ALLOW_MISSING_DEPENDENCIES=true" >> "$VENDORSETUP"
+            echo "=== Fixed vendorsetup.sh (OrangeFox -> TWRP) ==="
           fi
         working-directory: ${{ steps.pwd.outputs.workspace-folder }}
 
@@ -116,16 +119,13 @@ jobs:
           source build/envsetup.sh
           export ALLOW_MISSING_DEPENDENCIES=true
           lunch ${{ github.event.inputs.makefile_name }}-eng
-          # NOTE: use recoveryimage (not vendorbootimage). This device tree has no
-          # BOARD_VENDOR_BOOTIMAGE_PARTITION_SIZE, so 'make vendorbootimage' is an
-          # empty phony target -> ninja reports 'no work to do' and no image is built.
-          # recoveryimage always has real deps and produces recovery.img (+ boot.img
-          # because BOARD_USES_RECOVERY_AS_BOOT := true).
-          make ${{ github.event.inputs.build_target }}image -j$(nproc --all) 2>&1 | tee build.log | tail -100
-          # Diagnostics: show what was actually produced
-          echo "=== OUT DIR CONTENTS ==="
-          ls -la out/target/product/${{ github.event.inputs.device_name }}/ 2>/dev/null | grep -E '\.(img|zip)' || true
-          find out/target/product/${{ github.event.inputs.device_name }} -maxdepth 2 \( -name '*.img' -o -name '*.zip' \) 2>/dev/null | sort || true
+          echo "=== Phase 1: build all modules ==="
+          make -j$(nproc --all) 2>&1 | tee build.log | tail -100
+          echo "=== Phase 2: build target image ==="
+          make ${{ github.event.inputs.build_target }}image -j$(nproc --all) 2>&1 | tee -a build.log | tail -50
+          echo "=== Phase 3: list output ==="
+          ls -la out/target/product/${{ github.event.inputs.device_name }}/ 2>/dev/null
+          find out/target/product/${{ github.event.inputs.device_name }} -maxdepth 2 -name '*.img' -o -name '*.zip' 2>/dev/null | sort
         working-directory: ${{ steps.pwd.outputs.workspace-folder }}
 
       - name: Upload logs

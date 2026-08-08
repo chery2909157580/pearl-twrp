@@ -1,0 +1,52 @@
+name: build-twrp
+
+on:
+  workflow_dispatch:
+    inputs:
+      manifest_branch:
+        description: 'TWRP minimal manifest branch'
+        required: false
+        default: 'twrp-14.1'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install repo
+        run: |
+          which repo || (curl -sSf https://storage.googleapis.com/git-repo-downloads/repo > /usr/local/bin/repo && chmod +x /usr/local/bin/repo)
+          git config --global user.name "builder"
+          git config --global user.email "builder@local"
+
+      - name: Init & sync TWRP source
+        run: |
+          mkdir -p twrp
+          cd twrp
+          repo init --depth=1 -u https://github.com/minimal-manifest-twrp/platform_manifest_twrp_aosp.git -b ${{ github.event.inputs.manifest_branch }}
+          repo sync -c -j4 --force-sync
+
+      - name: Copy device tree
+        run: |
+          mkdir -p twrp/device/xiaomi
+          cp -r device/xiaomi/pearl twrp/device/xiaomi/pearl
+
+      - name: Build recovery image
+        run: |
+          cd twrp
+          export ALLOW_MISSING_DEPENDENCIES=true
+          . build/envsetup.sh
+          lunch omni_pearl-eng
+          mka recoveryimage -j2 2>&1 | tail -120
+
+      - name: Upload images
+        uses: actions/upload-artifact@v4
+        with:
+          name: twrp-images
+          path: |
+            twrp/out/target/product/pearl/recovery.img
+            twrp/out/target/product/pearl/boot.img
+            twrp/out/target/product/pearl/vendor_boot.img
+            twrp/out/target/product/pearl/*.zip
+          if-no-files-found: warn

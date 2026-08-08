@@ -24,7 +24,7 @@ on:
         required: false
         default: 'pearl'
       makefile_name:
-        description: 'Lunch makefile name'
+        description: 'Lunch makefile name (without -eng suffix)'
         required: false
         default: 'twrp_pearl'
       build_target:
@@ -83,6 +83,16 @@ jobs:
       - name: Clone device tree
         run: |
           git clone ${{ github.event.inputs.device_tree_url }} -b ${{ github.event.inputs.device_tree_branch }} ./${{ github.event.inputs.device_path }}
+        working-directory: ${{ steps.pwd.outputs.workspace-folder }}
+
+      # Overwrite cloned device tree with our fixed version (vendorsetup.sh, twrp_pearl.mk, etc.)
+      - name: Apply local device tree fixes
+        run: |
+          # Copy our fixed device tree files over the cloned ones
+          if [ -d "${{ github.workspace }}/device/xiaomi/pearl" ]; then
+            cp -rf ${{ github.workspace }}/device/xiaomi/pearl/* ./${{ github.event.inputs.device_path }}/
+            echo "=== Applied local device tree fixes ==="
+          fi
         working-directory: ${{ steps.pwd.outputs.workspace-folder }}
 
       - name: Sync device dependencies

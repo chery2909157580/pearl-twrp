@@ -5,6 +5,6 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 
-add_lunch_combo omni_pearl-user
-add_lunch_combo omni_pearl-userdebug
-add_lunch_combo omni_pearl-eng
+# twrp-12.1 AOSP manifest: lunch combos are auto-registered via AndroidProducts.mk.
+# add_lunch_combo triggers a Bash 5.x pop_var_context bug on Ubuntu 22.04 runners.
+export ALLOW_MISSING_DEPENDENCIES=true

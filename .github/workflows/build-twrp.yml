@@ -4,65 +4,116 @@ on:
   workflow_dispatch:
     inputs:
       manifest_branch:
-        description: 'TWRP minimal manifest branch'
+        description: 'TWRP manifest branch'
         required: false
-        default: 'twrp-14.1'
+        default: 'twrp-12.1'
+      device_tree_url:
+        description: 'Device tree repo'
+        required: false
+        default: 'https://github.com/mytiantian001/android_device_xiaomi_pearl_twrp'
+      device_tree_branch:
+        description: 'Device tree branch'
+        required: false
+        default: 'a15-OS3'
+      device_path:
+        description: 'Device path'
+        required: false
+        default: 'device/xiaomi/pearl'
+      device_name:
+        description: 'Device codename'
+        required: false
+        default: 'pearl'
+      makefile_name:
+        description: 'Lunch makefile name'
+        required: false
+        default: 'twrp_pearl'
+      build_target:
+        description: 'Build target: recovery / boot / vendorboot'
+        required: false
+        default: 'vendorboot'
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
 
+      # Cleanup runner disk to make room for source sync
+      - name: Cleanup
+        uses: rokibhasansagar/slimhub_actions@main
+
+      - name: Prepare the environment
+        run: |
+          sudo apt update && sudo apt upgrade -y
+          DEBIAN_FRONTEND=noninteractive sudo apt install -yq \
+              linux-modules-extra-$(uname -r) \
+              gperf gcc-multilib gcc-10-multilib g++-multilib g++-10-multilib \
+              libc6-dev lib32ncurses-dev x11proto-core-dev libx11-dev tree lib32z-dev libgl1-mesa-dev libxml2-utils \
+              xsltproc bc ccache lib32readline-dev lib32z1-dev liblz4-tool libncurses-dev libsdl1.2-dev \
+              build-essential libgtk-3-dev libglu1-mesa-dev freeglut3-dev git libxml2 lzop pngcrush schedtool squashfs-tools \
+              imagemagick libbz2-dev lzma ncftp qemu-user-static libstdc++-10-dev libncurses6 python3 tar
+
+      - name: Install OpenJDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'zulu'
+          java-version: '11'
+
       - name: Install repo
         run: |
-          python3 --version
-          curl -sSf https://storage.googleapis.com/git-repo-downloads/repo -o /usr/local/bin/repo
-          chmod +x /usr/local/bin/repo
-          repo --version
+          mkdir ~/bin
+          curl https://storage.googleapis.com/git-repo-downloads/repo > ~/bin/repo
+          chmod a+x ~/bin/repo
+          sudo ln -sf ~/bin/repo /usr/bin/repo
 
-      - name: Init & sync TWRP source
-        id: sync
+      - name: Initialize repo
+        id: pwd
         run: |
-          mkdir -p twrp && cd twrp
-          repo init --depth=1 \
-            -u https://github.com/minimal-manifest-twrp/platform_manifest_twrp_aosp.git \
-            -b ${{ github.event.inputs.manifest_branch }} 2>&1 | tee -a ../sync-log.txt | tail -25
-          df -h | tee -a ../sync-log.txt
-          for i in 1 2 3 4; do
-            echo "=== sync attempt $i ===" | tee -a ../sync-log.txt
-            if repo sync --no-use-superproject -c -j2 --force-sync 2>&1 | tee -a ../sync-log.txt | tail -25; then
-              echo "SYNC_OK" | tee -a ../sync-log.txt
-              break
-            fi
-            echo "=== sync attempt $i FAILED, retrying ===" | tee -a ../sync-log.txt
-          done
-          test -d .repo || { echo "NO .repo DIR"; exit 1; }
+          mkdir workspace && cd workspace
+          echo "workspace-folder=$(pwd)" >> $GITHUB_OUTPUT
+          git config --global user.name "builder"
+          git config --global user.email "builder@local"
+          repo init --depth=1 -u https://github.com/minimal-manifest-twrp/platform_manifest_twrp_aosp.git -b ${{ github.event.inputs.manifest_branch }}
 
-      - name: Copy device tree
-        if: ${{ steps.sync.outcome == 'success' }}
+      - name: Repo Sync
         run: |
-          mkdir -p twrp/device/xiaomi
-          cp -r device/xiaomi/pearl twrp/device/xiaomi/pearl
+          repo sync -j$(nproc --all) --force-sync
+        working-directory: ${{ steps.pwd.outputs.workspace-folder }}
 
-      - name: Build recovery image
+      - name: Clone device tree
+        run: |
+          git clone ${{ github.event.inputs.device_tree_url }} -b ${{ github.event.inputs.device_tree_branch }} ./${{ github.event.inputs.device_path }}
+        working-directory: ${{ steps.pwd.outputs.workspace-folder }}
+
+      - name: Sync device dependencies
+        run: |
+          if [ -f ${{ github.event.inputs.device_path }}/twrp.dependencies ]; then
+            bash ${GITHUB_WORKSPACE}/scripts/convert.sh ${{ github.event.inputs.device_path }}/twrp.dependencies || true
+            repo sync -j$(nproc --all) || true
+          else
+            echo "no twrp.dependencies file"
+          fi
+        working-directory: ${{ steps.pwd.outputs.workspace-folder }}
+
+      - name: Set Swap Space
+        uses: pierotofy/set-swap-space@master
+        with:
+          swap-size-gb: 12
+
+      - name: Building recovery
         id: build
         run: |
-          cd twrp
+          source build/envsetup.sh
           export ALLOW_MISSING_DEPENDENCIES=true
-          . build/envsetup.sh
-          lunch omni_pearl-eng
-          mka recoveryimage -j2 2>&1 | tee -a ../build-log.txt | tail -80
-          echo "BUILD_DONE"
+          lunch ${{ github.event.inputs.makefile_name }}-eng && make clean && make ${{ github.event.inputs.build_target }}image -j$(nproc --all) 2>&1 | tee build.log | tail -100
+        working-directory: ${{ steps.pwd.outputs.workspace-folder }}
 
       - name: Upload logs
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
         with:
           name: build-logs
-          path: |
-            sync-log.txt
-            build-log.txt
+          path: workspace/build.log
           if-no-files-found: warn
 
       - name: Upload images
@@ -71,8 +122,9 @@ jobs:
         with:
           name: twrp-images
           path: |
-            twrp/out/target/product/pearl/recovery.img
-            twrp/out/target/product/pearl/boot.img
-            twrp/out/target/product/pearl/vendor_boot.img
-            twrp/out/target/product/pearl/*.zip
+            workspace/out/target/product/${{ github.event.inputs.device_name }}/${{ github.event.inputs.build_target }}.img
+            workspace/out/target/product/${{ github.event.inputs.device_name }}/recovery.img
+            workspace/out/target/product/${{ github.event.inputs.device_name }}/boot.img
+            workspace/out/target/product/${{ github.event.inputs.device_name }}/vendor_boot.img
+            workspace/out/target/product/${{ github.event.inputs.device_name }}/*.zip
           if-no-files-found: warn

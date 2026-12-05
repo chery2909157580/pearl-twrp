@@ -1,5 +1,4 @@
 name: build-twrp
-
 on:
   workflow_dispatch:
     inputs:
@@ -14,7 +13,7 @@ on:
       device_tree_branch:
         description: 'Device tree branch'
         required: false
-        default: 'a16-OS3'
+        default: 'a13'
       device_path:
         description: 'Device path'
         required: false
@@ -31,121 +30,127 @@ on:
         description: 'Build target: recovery / boot / vendorboot'
         required: false
         default: 'vendorboot'
-
 jobs:
   build:
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
-
-      # Cleanup runner disk to make room for source sync
-      - name: Cleanup
-        uses: rokibhasansagar/slimhub_actions@main
-
-      - name: Prepare the environment
-        run: |
-          sudo apt update && sudo apt upgrade -y
-          DEBIAN_FRONTEND=noninteractive sudo apt install -yq \
-              linux-modules-extra-$(uname -r) \
-              gperf gcc-multilib gcc-10-multilib g++-multilib g++-10-multilib \
-              libc6-dev lib32ncurses-dev x11proto-core-dev libx11-dev tree lib32z-dev libgl1-mesa-dev libxml2-utils \
-              xsltproc bc ccache lib32readline-dev lib32z1-dev liblz4-tool libncurses-dev libsdl1.2-dev \
-              build-essential libgtk-3-dev libglu1-mesa-dev freeglut3-dev git libxml2 lzop pngcrush schedtool squashfs-tools \
-              imagemagick libbz2-dev lzma ncftp qemu-user-static libstdc++-10-dev libncurses6 python3 tar
-
-      - name: Install OpenJDK
-        uses: actions/setup-java@v4
-        with:
-          distribution: 'zulu'
-          java-version: '11'
-
-      - name: Install repo
-        run: |
-          mkdir ~/bin
-          curl https://storage.googleapis.com/git-repo-downloads/repo > ~/bin/repo
-          chmod a+x ~/bin/repo
-          sudo ln -sf ~/bin/repo /usr/bin/repo
-
-      - name: Initialize repo
-        id: pwd
-        run: |
-          mkdir workspace && cd workspace
-          echo "workspace-folder=$(pwd)" >> $GITHUB_OUTPUT
-          git config --global user.name "builder"
-          git config --global user.email "builder@local"
-          repo init --depth=1 -u https://github.com/minimal-manifest-twrp/platform_manifest_twrp_aosp.git -b ${{ github.event.inputs.manifest_branch }}
-
-      - name: Repo Sync
-        run: |
-          repo sync -j$(nproc --all) --force-sync
-        working-directory: ${{ steps.pwd.outputs.workspace-folder }}
-
-      - name: Clone device tree
-        run: |
-          git clone ${{ github.event.inputs.device_tree_url }} -b ${{ github.event.inputs.device_tree_branch }} ./${{ github.event.inputs.device_path }}
-        working-directory: ${{ steps.pwd.outputs.workspace-folder }}
-
-      # The community tree is OrangeFox-based; its vendorsetup.sh uses BASH_ARGV
-      # which triggers 'bad array subscript' under bash -e. Replace it with a
-      # simple TWRP-compatible version that only exports ALLOW_MISSING_DEPENDENCIES.
-      - name: Fix OrangeFox vendorsetup.sh for TWRP
-        run: |
-          VENDORSETUP="${{ github.event.inputs.device_path }}/vendorsetup.sh"
-          if [ -f "$VENDORSETUP" ]; then
-            echo "# TWRP-compatible vendorsetup (replaced OrangeFox original)" > "$VENDORSETUP"
-            echo "export ALLOW_MISSING_DEPENDENCIES=true" >> "$VENDORSETUP"
-            echo "=== Fixed vendorsetup.sh (OrangeFox -> TWRP) ==="
-          fi
-        working-directory: ${{ steps.pwd.outputs.workspace-folder }}
-
-      - name: Sync device dependencies
-        run: |
-          if [ -f ${{ github.event.inputs.device_path }}/twrp.dependencies ]; then
-            bash ${GITHUB_WORKSPACE}/scripts/convert.sh ${{ github.event.inputs.device_path }}/twrp.dependencies || true
-            repo sync -j$(nproc --all) || true
-          else
-            echo "no twrp.dependencies file"
-          fi
-        working-directory: ${{ steps.pwd.outputs.workspace-folder }}
-
-      - name: Set Swap Space
-        uses: pierotofy/set-swap-space@master
-        with:
-          swap-size-gb: 12
-
-      - name: Building recovery
-        id: build
-        run: |
-          source build/envsetup.sh
-          export ALLOW_MISSING_DEPENDENCIES=true
-          lunch ${{ github.event.inputs.makefile_name }}-eng
-          echo "=== Phase 1: build all modules ==="
-          make -j$(nproc --all) 2>&1 | tee build.log | tail -100
-          echo "=== Phase 2: build target image ==="
-          make ${{ github.event.inputs.build_target }}image -j$(nproc --all) 2>&1 | tee -a build.log | tail -50
-          echo "=== Phase 3: list output ==="
-          ls -la out/target/product/${{ github.event.inputs.device_name }}/ 2>/dev/null
-          find out/target/product/${{ github.event.inputs.device_name }} -maxdepth 2 -name '*.img' -o -name '*.zip' 2>/dev/null | sort
-        working-directory: ${{ steps.pwd.outputs.workspace-folder }}
-
-      - name: Upload logs
-        if: ${{ always() }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: build-logs
-          path: workspace/build.log
-          if-no-files-found: warn
-
-      - name: Upload images
-        if: ${{ steps.build.outcome == 'success' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: twrp-images
-          path: |
-            workspace/out/target/product/${{ github.event.inputs.device_name }}/${{ github.event.inputs.build_target }}.img
-            workspace/out/target/product/${{ github.event.inputs.device_name }}/recovery.img
-            workspace/out/target/product/${{ github.event.inputs.device_name }}/boot.img
-            workspace/out/target/product/${{ github.event.inputs.device_name }}/vendor_boot.img
-            workspace/out/target/product/${{ github.event.inputs.device_name }}/ramdisk*.img
-            workspace/out/target/product/${{ github.event.inputs.device_name }}/*.zip
-          if-no-files-found: warn
+    - uses: actions/checkout@v4
+    # Cleanup runner disk to make room for source sync
+    - name: Cleanup
+      uses: rokibhasansagar/slimhub_actions@main
+    - name: Prepare the environment
+      run: |
+        sudo apt update && sudo apt upgrade -y
+        DEBIAN_FRONTEND=noninteractive sudo apt install -yq \
+          linux-modules-extra-$(uname -r) \
+          gperf gcc-multilib gcc-10-multilib g++-multilib g++-10-multilib \
+          libc6-dev lib32ncurses-dev x11proto-core-dev libx11-dev tree lib32z-dev libgl1-mesa-dev libxml2-utils \
+          xsltproc bc ccache lib32readline-dev lib32z1-dev liblz4-tool libncurses-dev libsdl1.2-dev \
+          build-essential libgtk-3-dev libglu1-mesa-dev freeglut3-dev git libxml2 lzop pngcrush schedtool squashfs-tools \
+          imagemagick libbz2-dev lzma ncftp qemu-user-static libstdc++-10-dev libncurses6 python3 tar
+    - name: Install OpenJDK
+      uses: actions/setup-java@v4
+      with:
+        distribution: 'zulu'
+        java-version: '11'
+    - name: Install repo
+      run: |
+        mkdir ~/bin
+        curl https://storage.googleapis.com/git-repo-downloads/repo > ~/bin/repo
+        chmod a+x ~/bin/repo
+        sudo ln -sf ~/bin/repo /usr/bin/repo
+    - name: Initialize repo
+      id: pwd
+      run: |
+        mkdir workspace && cd workspace
+        echo "workspace-folder=$(pwd)" >> $GITHUB_OUTPUT
+        git config --global user.name "builder"
+        git config --global user.email "builder@local"
+        repo init --depth=1 -u https://github.com/minimal-manifest-twrp/platform_manifest_twrp_aosp.git -b ${{ github.event.inputs.manifest_branch }}
+    - name: Repo Sync
+      run: |
+        repo sync -j$(nproc --all) --force-sync
+      working-directory: ${{ steps.pwd.outputs.workspace-folder }}
+    - name: Clone device tree
+      run: |
+        git clone ${{ github.event.inputs.device_tree_url }} -b ${{ github.event.inputs.device_tree_branch }} ./${{ github.event.inputs.device_path }}
+      working-directory: ${{ steps.pwd.outputs.workspace-folder }}
+    # The community tree is OrangeFox-based; its vendorsetup.sh uses BASH_ARGV
+    # which triggers 'bad array subscript' under bash -e. Replace it with a
+    # simple TWRP-compatible version that only exports ALLOW_MISSING_DEPENDENCIES.
+    - name: Fix OrangeFox vendorsetup.sh for TWRP
+      run: |
+        VENDORSETUP="${{ github.event.inputs.device_path }}/vendorsetup.sh"
+        if [ -f "$VENDORSETUP" ]; then
+          echo "# TWRP-compatible vendorsetup (replaced OrangeFox original)" > "$VENDORSETUP"
+          echo "export ALLOW_MISSING_DEPENDENCIES=true" >> "$VENDORSETUP"
+          echo "=== Fixed vendorsetup.sh (OrangeFox -> TWRP) ==="
+        fi
+      working-directory: ${{ steps.pwd.outputs.workspace-folder }}
+    # The a13 device tree's first_stage fstab carries GSI avb keys. When flashed
+    # into vendor_boot, first-stage init reads these and normal boot loops forever.
+    # Stock has zero avb= keys. Strip only avb/avb_keys, KEEP fileencryption so FBE
+    # stays enabled. recovery.fstab is left untouched (avb there is harmless).
+    - name: Sanitize first_stage fstab for normal boot
+      run: |
+        DT="${{ github.event.inputs.device_path }}"
+        for F in "$DT/recovery/root/first_stage_ramdisk/fstab.mt6895" "$DT/recovery/root/first_stage_ramdisk/fstab.emmc"; do
+          [ -f "$F" ] || continue
+          sed -i \
+            -e 's/,avb=vbmeta_system//g' \
+            -e 's/,avb=vbmeta//g' \
+            -e 's/,avb_keys=[^, ]*//g' \
+            -e 's/,avb,/,/g' \
+            "$F"
+          echo "=== $F ==="
+          echo "avb count: $(grep -o 'avb=' "$F" | wc -l)"
+          echo "fileencryption count: $(grep -o 'fileencryption' "$F" | wc -l)"
+        done
+      working-directory: ${{ steps.pwd.outputs.workspace-folder }}
+    - name: Sync device dependencies
+      run: |
+        if [ -f ${{ github.event.inputs.device_path }}/twrp.dependencies ]; then
+          bash ${GITHUB_WORKSPACE}/scripts/convert.sh ${{ github.event.inputs.device_path }}/twrp.dependencies || true
+          repo sync -j$(nproc --all) || true
+        else
+          echo "no twrp.dependencies file"
+        fi
+      working-directory: ${{ steps.pwd.outputs.workspace-folder }}
+    - name: Set Swap Space
+      uses: pierotofy/set-swap-space@master
+      with:
+        swap-size-gb: 12
+    - name: Building recovery
+      id: build
+      run: |
+        source build/envsetup.sh
+        export ALLOW_MISSING_DEPENDENCIES=true
+        lunch ${{ github.event.inputs.makefile_name }}-eng
+        echo "=== Phase 1: build all modules ==="
+        make -j$(nproc --all) 2>&1 | tee build.log | tail -100
+        echo "=== Phase 2: build target image ==="
+        make ${{ github.event.inputs.build_target }}image -j$(nproc --all) 2>&1 | tee -a build.log | tail -50
+        echo "=== Phase 3: list output ==="
+        ls -la out/target/product/${{ github.event.inputs.device_name }}/ 2>/dev/null
+        find out/target/product/${{ github.event.inputs.device_name }} -maxdepth 2 -name '*.img' -o -name '*.zip' 2>/dev/null | sort
+      working-directory: ${{ steps.pwd.outputs.workspace-folder }}
+    - name: Upload logs
+      if: ${{ always() }}
+      uses: actions/upload-artifact@v4
+      with:
+        name: build-logs
+        path: workspace/build.log
+        if-no-files-found: warn
+    - name: Upload images
+      if: ${{ steps.build.outcome == 'success' }}
+      uses: actions/upload-artifact@v4
+      with:
+        name: twrp-images
+        path: |
+          workspace/out/target/product/${{ github.event.inputs.device_name }}/${{ github.event.inputs.build_target }}.img
+          workspace/out/target/product/${{ github.event.inputs.device_name }}/recovery.img
+          workspace/out/target/product/${{ github.event.inputs.device_name }}/boot.img
+          workspace/out/target/product/${{ github.event.inputs.device_name }}/vendor_boot.img
+          workspace/out/target/product/${{ github.event.inputs.device_name }}/ramdisk*.img
+          workspace/out/target/product/${{ github.event.inputs.device_name }}/*.zip
+        if-no-files-found: warn

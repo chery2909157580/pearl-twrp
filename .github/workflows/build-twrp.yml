@@ -98,7 +98,7 @@ jobs:
           [ -f "$F" ] || continue
           sed -i \
             -e 's/,avb=vbmeta_system//g' \
-            -e 's/,avb=vbmeta//g' \
+            -e '\,/vbmeta_system,! s/,avb=vbmeta//g' \
             -e 's/,avb_keys=[^, ]*//g' \
             -e 's/,avb,/,/g' \
             "$F"

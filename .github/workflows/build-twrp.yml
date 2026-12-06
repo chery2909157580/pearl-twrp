@@ -122,6 +122,34 @@ jobs:
         echo "=== device.mk tail ==="
         tail -3 "$DT/device.mk"
       working-directory: ${{ steps.pwd.outputs.workspace-folder }}
+    # Disable AIDL haptics. The vibratorfeature HAL service crashes in recovery
+    # (missing android.hardware.graphics.common@1.0.so) and init restarts it every
+    # 5s. Every touch calls into it synchronously -> UI blocks ~5s per tap.
+    # Vibration is useless in recovery, so kill it at source:
+    #  1) TW_NO_HAPTICS -> TWRP data.cpp compiles DataManager::Vibrate() to a
+    #     no-op (#ifndef TW_NO_HAPTICS) and skips default vib strengths.
+    #     No AIDL vibrate call is ever issued on tap -> no 5s binder stall.
+    #  2) Comment out the OrangeFox haptic board flags (not read by TWRP anyway).
+    - name: Disable AIDL haptics
+      run: |
+        DT="${{ github.event.inputs.device_path }}"
+        BC="$DT/BoardConfig.mk"
+        echo "=== before ==="
+        grep -nE "TW_NO_HAPTICS|TW_LOAD_VENDOR_MODULES|TW_SUPPORT_INPUT_AIDL_HAPTICS" "$BC" || true
+        # 1) Official TWRP master switch. data.cpp wraps DataManager::Vibrate()
+        #    and the default vib strengths in #ifndef TW_NO_HAPTICS, so with
+        #    this set no AIDL vibrate call is issued on tap.
+        echo 'TW_NO_HAPTICS := true' >> "$BC"
+        # 2) Comment out OrangeFox haptic board flags
+        sed -i \
+          -e 's/^\(TW_LOAD_VENDOR_MODULES[[:space:]]*:=\)/\# \1/' \
+          -e 's/^\(TW_SUPPORT_INPUT_AIDL_HAPTICS[[:space:]]*:=\)/\# \1/' \
+          -e 's/^\(TW_SUPPORT_INPUT_AIDL_HAPTICS_FQNAME[[:space:]]*:=\)/\# \1/' \
+          -e 's/^\(TW_SUPPORT_INPUT_AIDL_HAPTICS_FIX_OFF[[:space:]]*:=\)/\# \1/' \
+          "$BC"
+        echo "=== after ==="
+        grep -nE "TW_NO_HAPTICS|TW_LOAD_VENDOR_MODULES|TW_SUPPORT_INPUT_AIDL_HAPTICS" "$BC" || true
+      working-directory: ${{ steps.pwd.outputs.workspace-folder }}
     - name: Sync device dependencies
       run: |
         if [ -f ${{ github.event.inputs.device_path }}/twrp.dependencies ]; then

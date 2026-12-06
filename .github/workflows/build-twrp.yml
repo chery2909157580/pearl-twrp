@@ -107,6 +107,21 @@ jobs:
           echo "fileencryption count: $(grep -o 'fileencryption' "$F" | wc -l)"
         done
       working-directory: ${{ steps.pwd.outputs.workspace-folder }}
+    # Inject the proven-compatible OFOX touch library. Same filename/path as the
+    # TWRP-built one, placed as a prebuilt in the device tree and copied over
+    # system/lib64/libminuitwrp.so. BoardConfig already sets
+    # BUILD_BROKEN_ELF_PREBUILT_PRODUCT_COPY_FILES := true so this is allowed.
+    - name: Inject OFOX touch library
+      run: |
+        DT="${{ github.event.inputs.device_path }}"
+        mkdir -p "$DT/prebuilt"
+        cp "$GITHUB_WORKSPACE/prebuilt/libminuitwrp.so" "$DT/prebuilt/libminuitwrp.so"
+        echo 'PRODUCT_COPY_FILES += $(DEVICE_PATH)/prebuilt/libminuitwrp.so:system/lib64/libminuitwrp.so' >> "$DT/device.mk"
+        echo "=== injected lib ==="
+        md5sum "$DT/prebuilt/libminuitwrp.so"
+        echo "=== device.mk tail ==="
+        tail -3 "$DT/device.mk"
+      working-directory: ${{ steps.pwd.outputs.workspace-folder }}
     - name: Sync device dependencies
       run: |
         if [ -f ${{ github.event.inputs.device_path }}/twrp.dependencies ]; then
